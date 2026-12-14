@@ -1,0 +1,661 @@
+{
+  "entities": {
+    "SystemOwner": {
+      "title": "SystemOwner",
+      "description": "Stores the initialized Owner account status and shop identity for VGP MOBILE SHOP POS.",
+      "type": "object",
+      "properties": {
+        "initialized": {
+          "type": "boolean",
+          "description": "Indicates whether the Owner account has been initialized."
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the initialized Owner."
+        },
+        "shopName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Official POS store name."
+        },
+        "initializedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when Owner initialization occurred."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": ["initialized", "ownerUid", "shopName", "initializedAt", "updatedAt"]
+    },
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Google-authenticated user account record tracking role and Owner approval status.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 254,
+          "description": "Verified Google account email address."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "User display name."
+        },
+        "photoURL": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500,
+          "description": "Profile avatar URL from Google Auth."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["owner", "admin", "staff"],
+          "description": "Assigned system role."
+        },
+        "approvalStatus": {
+          "type": "string",
+          "enum": ["approved", "pending", "rejected", "revoked"],
+          "description": "Current Owner approval state."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of account creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": ["uid", "email", "displayName", "photoURL", "role", "approvalStatus", "createdAt", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Authoritative Owner-managed Admin access grant and module permissions.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the approved or revoked admin."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 254,
+          "description": "Verified Google email of the admin."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Display name of the admin."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["approved", "revoked"],
+          "description": "Permanent approval status until revoked by Owner."
+        },
+        "permissions": {
+          "type": "object",
+          "description": "Granular module access permissions managed by Owner."
+        },
+        "approvedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner UID who granted or modified access."
+        },
+        "approvedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when admin access was first approved."
+        },
+        "branchId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Assigned branch ID ('all' or specific branch doc ID)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last permission or status update."
+        }
+      },
+      "required": ["uid", "email", "displayName", "status", "permissions", "approvedBy", "approvedAt", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable security and operational audit event log.",
+      "type": "object",
+      "properties": {
+        "actorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorEmail": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 254
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "OWNER_INITIALIZED",
+            "ADMIN_APPROVED",
+            "ADMIN_REJECTED",
+            "ADMIN_REVOKED",
+            "PERMISSIONS_UPDATED",
+            "CUSTOMER_CREATED",
+            "CUSTOMER_UPDATED",
+            "JOB_CARD_CREATED",
+            "JOB_CARD_UPDATED",
+            "PRODUCT_CREATED",
+            "PRODUCT_UPDATED",
+            "STOCK_ADJUSTED",
+            "SUPPLIER_CREATED",
+            "SUPPLIER_UPDATED",
+            "PURCHASE_RECORDED",
+            "SERVICE_PRICE_SAVED",
+            "INVOICE_CREATED",
+            "INVOICE_PAYMENT_UPDATED",
+            "EXPENSE_ADDED",
+            "AD_SAVED",
+            "ENQUIRY_UPDATED",
+            "BACKUP_CREATED",
+            "RESTORE_EXECUTED",
+            "SHOP_SETTINGS_UPDATED",
+            "BRANCH_SAVED"
+          ]
+        },
+        "targetUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "targetEmail": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 254
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["actorUid", "actorEmail", "action", "targetUid", "targetEmail", "summary", "createdAt"]
+    },
+    "Customer": {
+      "title": "Customer",
+      "description": "Shop customer profile with repair/billing totals and WhatsApp contact.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "phone": { "type": "string", "minLength": 7, "maxLength": 20 },
+        "whatsappNumber": { "type": "string", "minLength": 7, "maxLength": 20 },
+        "address": { "type": "string", "minLength": 0, "maxLength": 240 },
+        "notes": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "totalSpent": { "type": "number" },
+        "pendingBalance": { "type": "number" },
+        "repairCount": { "type": "integer" },
+        "billCount": { "type": "integer" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "phone", "whatsappNumber", "address", "notes", "totalSpent", "pendingBalance", "repairCount", "billCount", "createdBy", "createdAt", "updatedAt"]
+    },
+    "RepairJob": {
+      "title": "RepairJob",
+      "description": "Mobile repair job card with sequential job number, device info, and status tracking.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "jobCardNumber": { "type": "string", "minLength": 3, "maxLength": 40 },
+        "customerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "customerPhone": { "type": "string", "minLength": 7, "maxLength": 20 },
+        "phoneBrand": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "phoneModel": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "imei": { "type": "string", "minLength": 0, "maxLength": 30 },
+        "complaint": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "phoneCondition": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "repairDescription": { "type": "string", "minLength": 0, "maxLength": 400 },
+        "assignedTechnician": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "expectedDeliveryDate": { "type": "string", "minLength": 0, "maxLength": 20 },
+        "estimatedCost": { "type": "number" },
+        "status": {
+          "type": "string",
+          "enum": ["Received", "Checking", "Waiting for Parts", "Repairing", "Completed", "Delivered"]
+        },
+        "branchId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "branchName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "jobCardNumber", "customerId", "customerName", "customerPhone", "phoneBrand", "phoneModel", "imei", "complaint", "phoneCondition", "repairDescription", "assignedTechnician", "expectedDeliveryDate", "estimatedCost", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Spare parts and accessories inventory item with compatible models and private purchase rate.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "category": {
+          "type": "string",
+          "enum": ["Mobile Displays", "Batteries", "Charging Ports", "Speakers", "Microphones", "Motherboards", "Charging Flex", "Cameras", "Back Panels", "Chargers", "Cables", "Earbuds", "Other Accessories"]
+        },
+        "brand": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "model": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "compatibleModels": { "type": "array" },
+        "compatibleModelsSearch": { "type": "string", "minLength": 1, "maxLength": 800 },
+        "imageData": { "type": "string", "minLength": 0, "maxLength": 55000 },
+        "imageUrl": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "quantity": { "type": "integer" },
+        "minStockAlert": { "type": "integer" },
+        "sellingPrice": { "type": "number" },
+        "latestPurchaseRate": { "type": "number" },
+        "latestSupplierId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "latestSupplierName": { "type": "string", "minLength": 0, "maxLength": 120 },
+        "branchId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "branchName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "category", "brand", "model", "compatibleModels", "compatibleModelsSearch", "imageData", "imageUrl", "quantity", "minStockAlert", "sellingPrice", "latestPurchaseRate", "latestSupplierId", "latestSupplierName", "createdBy", "createdAt", "updatedAt"]
+    },
+    "ModelGroup": {
+      "title": "ModelGroup",
+      "description": "Reusable compatible phone model groups for fast stock matching.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "groupName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "brand": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "models": { "type": "array" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "groupName", "brand", "models", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Supplier": {
+      "title": "Supplier",
+      "description": "Parts and accessories vendor record with purchase totals and pending balances.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "phone": { "type": "string", "minLength": 7, "maxLength": 20 },
+        "whatsappNumber": { "type": "string", "minLength": 7, "maxLength": 20 },
+        "address": { "type": "string", "minLength": 0, "maxLength": 240 },
+        "notes": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "totalPurchases": { "type": "number" },
+        "pendingPayment": { "type": "number" },
+        "purchaseCount": { "type": "integer" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "phone", "whatsappNumber", "address", "notes", "totalPurchases", "pendingPayment", "purchaseCount", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Purchase": {
+      "title": "Purchase",
+      "description": "Immutable supplier purchase invoice recording per-supplier item rates.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "invoiceNumber": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "supplierId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "supplierName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "items": { "type": "array" },
+        "productIds": { "type": "array" },
+        "purchaseDate": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "totalAmount": { "type": "number" },
+        "paidAmount": { "type": "number" },
+        "paymentStatus": { "type": "string", "enum": ["Paid", "Pending", "Partial"] },
+        "notes": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "branchId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "branchName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "invoiceNumber", "supplierId", "supplierName", "items", "productIds", "purchaseDate", "totalAmount", "paidAmount", "paymentStatus", "notes", "createdBy", "createdAt"]
+    },
+    "StockMovement": {
+      "title": "StockMovement",
+      "description": "Immutable stock-in, stock-out, purchase, and billing inventory movement log.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "productId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "productName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "type": { "type": "string", "enum": ["IN", "OUT", "PURCHASE", "BILL_SALE"] },
+        "quantityChange": { "type": "integer" },
+        "previousQty": { "type": "integer" },
+        "newQty": { "type": "integer" },
+        "reason": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "referenceId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "branchId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "branchName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "performedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "performedByName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "productId", "productName", "type", "quantityChange", "previousQty", "newQty", "reason", "referenceId", "performedByUid", "performedByName", "createdAt"]
+    },
+    "ServicePrice": {
+      "title": "ServicePrice",
+      "description": "Private Owner/Admin repair service rate card by phone brand and model.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "brand": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "model": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "displayGrade": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "displayPrice": { "type": "number" },
+        "batteryPrice": { "type": "number" },
+        "chargingPortPrice": { "type": "number" },
+        "speakerPrice": { "type": "number" },
+        "motherboardPrice": { "type": "number" },
+        "warrantyPeriod": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "labourCharge": { "type": "number" },
+        "notes": { "type": "string", "minLength": 0, "maxLength": 240 },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "brand", "model", "displayGrade", "displayPrice", "batteryPrice", "chargingPortPrice", "speakerPrice", "motherboardPrice", "warrantyPeriod", "labourCharge", "notes", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "Invoice": {
+      "title": "Invoice",
+      "description": "POS customer sales and repair invoice with duplicate-submission protection.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "invoiceNumber": { "type": "string", "minLength": 3, "maxLength": 40 },
+        "customerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "customerPhone": { "type": "string", "minLength": 7, "maxLength": 20 },
+        "customerWhatsapp": { "type": "string", "minLength": 7, "maxLength": 20 },
+        "items": { "type": "array" },
+        "subtotal": { "type": "number" },
+        "discount": { "type": "number" },
+        "finalAmount": { "type": "number" },
+        "paymentMethod": { "type": "string", "enum": ["Cash", "UPI", "Card", "Bank Transfer", "Credit"] },
+        "paymentStatus": { "type": "string", "enum": ["Paid", "Pending"] },
+        "notes": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "branchId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "branchName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdByName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "invoiceNumber", "customerId", "customerName", "customerPhone", "customerWhatsapp", "items", "subtotal", "discount", "finalAmount", "paymentMethod", "paymentStatus", "notes", "createdByUid", "createdByName", "createdAt", "updatedAt"]
+    },
+    "Counter": {
+      "title": "Counter",
+      "description": "Atomic sequential counter for job card and invoice numbers.",
+      "type": "object",
+      "properties": {
+        "seq": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["seq", "updatedAt"]
+    },
+    "Expense": {
+      "title": "Expense",
+      "description": "Shop operating expense entry used in daily and monthly net profit analytics.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "category": {
+          "type": "string",
+          "enum": ["Rent", "Electricity", "Salaries", "Parts Purchase", "Tools & Consumables", "Marketing", "Other"]
+        },
+        "amount": { "type": "number" },
+        "expenseDate": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "notes": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "branchId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "branchName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdByName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "category", "amount", "expenseDate", "notes", "createdBy", "createdByName", "createdAt"]
+    },
+    "Advertisement": {
+      "title": "Advertisement",
+      "description": "Owner/Admin-managed promotional card displayed on the customer website when enabled.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "description": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "placement": {
+          "type": "string",
+          "enum": ["hero_banner", "repair_promo", "accessories_promo", "seasonal_offer", "warranty_spotlight", "footer_banner"]
+        },
+        "imageData": { "type": "string", "minLength": 0, "maxLength": 55000 },
+        "imageUrl": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "startDate": { "type": "string", "minLength": 0, "maxLength": 20 },
+        "endDate": { "type": "string", "minLength": 0, "maxLength": 20 },
+        "enabled": { "type": "boolean" },
+        "ctaLabel": { "type": "string", "minLength": 0, "maxLength": 60 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "description", "placement", "imageData", "imageUrl", "startDate", "endDate", "enabled", "ctaLabel", "createdBy", "createdAt", "updatedAt"]
+    },
+    "RepairEnquiry": {
+      "title": "RepairEnquiry",
+      "description": "Customer website booking or repair enquiry submitted publicly for staff follow-up.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "customerPhone": { "type": "string", "minLength": 7, "maxLength": 20 },
+        "phoneModel": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "serviceType": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "problemDescription": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "preferredDate": { "type": "string", "minLength": 0, "maxLength": 20 },
+        "source": { "type": "string", "enum": ["website_form", "whatsapp_booking"] },
+        "status": { "type": "string", "enum": ["New", "Contacted", "Converted", "Closed"] },
+        "branchId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "branchName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "customerName", "customerPhone", "phoneModel", "serviceType", "problemDescription", "preferredDate", "source", "status", "createdAt", "updatedAt"]
+    },
+    "BackupRecord": {
+      "title": "BackupRecord",
+      "description": "Owner-only audit record of manual database exports and pre-restore snapshots.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "backupType": { "type": "string", "enum": ["manual_export", "pre_restore_snapshot"] },
+        "format": { "type": "string", "enum": ["json"] },
+        "recordCounts": { "type": "object" },
+        "totalRecords": { "type": "integer" },
+        "notes": { "type": "string", "minLength": 0, "maxLength": 240 },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdByEmail": { "type": "string", "format": "email", "minLength": 3, "maxLength": 254 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "backupType", "format", "recordCounts", "totalRecords", "notes", "createdByUid", "createdByEmail", "createdAt"]
+    },
+    "BackupPolicy": {
+      "title": "BackupPolicy",
+      "description": "Owner-managed backup schedule policy and last manual export metadata at system/backupPolicy.",
+      "type": "object",
+      "properties": {
+        "scheduleFrequency": { "type": "string", "enum": ["daily", "weekly", "manual_only"] },
+        "reminderDay": { "type": "string", "minLength": 0, "maxLength": 30 },
+        "retentionNote": { "type": "string", "minLength": 0, "maxLength": 240 },
+        "lastExportAt": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["scheduleFrequency", "reminderDay", "retentionNote", "lastExportAt", "updatedBy", "updatedAt"]
+    },
+    "ShopSettings": {
+      "title": "ShopSettings",
+      "description": "Centralized Owner-managed shop contact settings (Call & WhatsApp numbers) readable publicly and across POS modules.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "shopName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "callNumber": { "type": "string", "minLength": 7, "maxLength": 20, "pattern": "^[0-9+\\-\\s()]+$" },
+        "whatsappNumber": { "type": "string", "minLength": 7, "maxLength": 20, "pattern": "^[0-9+\\-\\s()]+$" },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "shopName", "callNumber", "whatsappNumber", "updatedBy", "updatedAt"]
+    },
+    "Branch": {
+      "title": "Branch",
+      "description": "Official VGP MOBILE SHOP branch location with address, Google Maps link, and contact details.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "minLength": 2, "maxLength": 20 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "address": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "googleMapsUrl": { "type": "string", "minLength": 10, "maxLength": 500, "pattern": "^https://.*" },
+        "callNumber": { "type": "string", "minLength": 7, "maxLength": 20, "pattern": "^[0-9+\\-\\s()]+$" },
+        "whatsappNumber": { "type": "string", "minLength": 7, "maxLength": 20, "pattern": "^[0-9+\\-\\s()]+$" },
+        "sortOrder": { "type": "integer" },
+        "isActive": { "type": "boolean" },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "code", "name", "address", "googleMapsUrl", "callNumber", "whatsappNumber", "sortOrder", "isActive", "updatedBy", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/system/{docId}": {
+      "schema": { "$ref": "#/entities/SystemOwner" },
+      "description": "System-level initialization record (system/owner) and Owner backup policy (system/backupPolicy)."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Authenticated user accounts and approval request states."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Authoritative approved/revoked admin records and module permissions managed solely by Owner."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable access-control and POS audit logs."
+    },
+    "/customers/{customerId}": {
+      "schema": { "$ref": "#/entities/Customer" },
+      "description": "Shop customer profiles and financial totals."
+    },
+    "/repairJobs/{jobId}": {
+      "schema": { "$ref": "#/entities/RepairJob" },
+      "description": "Mobile repair job cards."
+    },
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Spare parts and accessories inventory."
+    },
+    "/modelGroups/{groupId}": {
+      "schema": { "$ref": "#/entities/ModelGroup" },
+      "description": "Compatible phone model groups."
+    },
+    "/suppliers/{supplierId}": {
+      "schema": { "$ref": "#/entities/Supplier" },
+      "description": "Parts suppliers and payment balances."
+    },
+    "/purchases/{purchaseId}": {
+      "schema": { "$ref": "#/entities/Purchase" },
+      "description": "Immutable supplier purchase history with per-supplier rates."
+    },
+    "/stockMovements/{movementId}": {
+      "schema": { "$ref": "#/entities/StockMovement" },
+      "description": "Immutable inventory movement history."
+    },
+    "/servicePrices/{serviceId}": {
+      "schema": { "$ref": "#/entities/ServicePrice" },
+      "description": "Private Owner/Admin service rate cards."
+    },
+    "/invoices/{invoiceId}": {
+      "schema": { "$ref": "#/entities/Invoice" },
+      "description": "Customer sales and repair invoices."
+    },
+    "/counters/{counterId}": {
+      "schema": { "$ref": "#/entities/Counter" },
+      "description": "Atomic sequence counters for invoice and job numbers."
+    },
+    "/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/Expense" },
+      "description": "Shop operating expenses for profit reporting."
+    },
+    "/advertisements/{adId}": {
+      "schema": { "$ref": "#/entities/Advertisement" },
+      "description": "Promotional offer cards shown on customer website when enabled."
+    },
+    "/repairEnquiries/{enquiryId}": {
+      "schema": { "$ref": "#/entities/RepairEnquiry" },
+      "description": "Publicly submitted repair enquiries restricted for reading to Owner/Admin."
+    },
+    "/backups/{backupId}": {
+      "schema": { "$ref": "#/entities/BackupRecord" },
+      "description": "Owner-only backup export history logs."
+    },
+    "/shopSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/ShopSettings" },
+      "description": "Centralized shop contact settings document (shopSettings/default) updated solely by Owner."
+    },
+    "/branches/{branchId}": {
+      "schema": { "$ref": "#/entities/Branch" },
+      "description": "Shop branch locations (Payur, Sappanipatti) readable publicly when active and editable solely by Owner/Admin."
+    }
+  }
+}

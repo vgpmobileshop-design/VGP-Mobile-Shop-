@@ -1,0 +1,963 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Global Hardened Primitives (Phase 1 Preserved + Phase 2/3/Multi-Branch RBAC)
+    // ---------------------------------------------------------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isSelf(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    // Authoritative Bootstrapped Owner check (email + verified token)
+    function isOwner() {
+      return isEmailVerified() && request.auth.token.email == 'vgpmobileshop@gmail.com';
+    }
+
+    function isApprovedAdmin() {
+      return isEmailVerified()
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.status == 'approved';
+    }
+
+    function isOwnerOrAdmin() {
+      return isOwner() || isApprovedAdmin();
+    }
+
+    function hasPerm(perm) {
+      return isOwner()
+        || (isApprovedAdmin() && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.permissions[perm] == true);
+    }
+
+    function hasOptionalBranchFields(data) {
+      return (!('branchId' in data) || (data.branchId is string && data.branchId.size() <= 128 && (data.branchId == '' || isValidId(data.branchId))))
+        && (!('branchName' in data) || (data.branchName is string && data.branchName.size() <= 120));
+    }
+
+    // ---------------------------------------------------------
+    // Phase 1 Validation Blueprints
+    // ---------------------------------------------------------
+    function isValidSystemOwner(data) {
+      return data.keys().hasAll(['initialized', 'ownerUid', 'shopName', 'initializedAt', 'updatedAt'])
+        && data.keys().hasOnly(['initialized', 'ownerUid', 'shopName', 'initializedAt', 'updatedAt'])
+        && data.initialized is bool
+        && data.initialized == true
+        && isValidId(data.ownerUid)
+        && data.shopName is string && data.shopName.size() >= 1 && data.shopName.size() <= 100
+        && data.initializedAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserAccount(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'photoURL', 'role', 'approvalStatus', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'photoURL', 'role', 'approvalStatus', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && data.photoURL is string && data.photoURL.size() <= 500
+        && data.role in ['owner', 'admin', 'staff']
+        && data.approvalStatus in ['approved', 'pending', 'rejected', 'revoked']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPermissionsMap(perms) {
+      return perms is map
+        && perms.keys().hasAll(['manageJobCards', 'manageStock', 'manageBilling', 'viewReports', 'manageCustomers'])
+        && perms.keys().hasOnly(['manageJobCards', 'manageStock', 'manageBilling', 'viewReports', 'manageCustomers'])
+        && perms.manageJobCards is bool
+        && perms.manageStock is bool
+        && perms.manageBilling is bool
+        && perms.viewReports is bool
+        && perms.manageCustomers is bool;
+    }
+
+    function isValidAdminRecord(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'status', 'permissions', 'approvedBy', 'approvedAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'status', 'permissions', 'branchId', 'approvedBy', 'approvedAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && data.status in ['approved', 'revoked']
+        && isValidPermissionsMap(data.permissions)
+        && (!('branchId' in data) || isValidId(data.branchId))
+        && isValidId(data.approvedBy)
+        && data.approvedAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['actorUid', 'actorEmail', 'action', 'targetUid', 'targetEmail', 'summary', 'createdAt'])
+        && data.keys().hasOnly(['actorUid', 'actorEmail', 'action', 'targetUid', 'targetEmail', 'summary', 'createdAt'])
+        && isValidId(data.actorUid)
+        && data.actorEmail is string && data.actorEmail.size() >= 3 && data.actorEmail.size() <= 254
+        && data.action in [
+          'OWNER_INITIALIZED',
+          'ADMIN_APPROVED',
+          'ADMIN_REJECTED',
+          'ADMIN_REVOKED',
+          'PERMISSIONS_UPDATED',
+          'CUSTOMER_CREATED',
+          'CUSTOMER_UPDATED',
+          'JOB_CARD_CREATED',
+          'JOB_CARD_UPDATED',
+          'PRODUCT_CREATED',
+          'PRODUCT_UPDATED',
+          'STOCK_ADJUSTED',
+          'SUPPLIER_CREATED',
+          'SUPPLIER_UPDATED',
+          'PURCHASE_RECORDED',
+          'SERVICE_PRICE_SAVED',
+          'INVOICE_CREATED',
+          'INVOICE_PAYMENT_UPDATED',
+          'EXPENSE_ADDED',
+          'AD_SAVED',
+          'ENQUIRY_UPDATED',
+          'BACKUP_CREATED',
+          'RESTORE_EXECUTED',
+          'SHOP_SETTINGS_UPDATED',
+          'BRANCH_SAVED'
+        ]
+        && isValidId(data.targetUid)
+        && data.targetEmail is string && data.targetEmail.size() >= 1 && data.targetEmail.size() <= 254
+        && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 240
+        && data.createdAt is timestamp;
+    }
+
+    // ---------------------------------------------------------
+    // Phase 2 & Multi-Branch Validation Blueprints
+    // ---------------------------------------------------------
+    function isValidCustomer(data) {
+      return data.keys().hasAll(['id', 'name', 'phone', 'whatsappNumber', 'address', 'notes', 'totalSpent', 'pendingBalance', 'repairCount', 'billCount', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'phone', 'whatsappNumber', 'address', 'notes', 'totalSpent', 'pendingBalance', 'repairCount', 'billCount', 'createdBy', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.phone is string && data.phone.size() >= 7 && data.phone.size() <= 20
+        && data.whatsappNumber is string && data.whatsappNumber.size() >= 7 && data.whatsappNumber.size() <= 20
+        && data.address is string && data.address.size() <= 240
+        && data.notes is string && data.notes.size() <= 300
+        && data.totalSpent is number && data.totalSpent >= 0
+        && data.pendingBalance is number && data.pendingBalance >= 0
+        && data.repairCount is int && data.repairCount >= 0
+        && data.billCount is int && data.billCount >= 0
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRepairJob(data) {
+      return data.keys().hasAll(['id', 'jobCardNumber', 'customerId', 'customerName', 'customerPhone', 'phoneBrand', 'phoneModel', 'imei', 'complaint', 'phoneCondition', 'repairDescription', 'assignedTechnician', 'expectedDeliveryDate', 'estimatedCost', 'status', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'jobCardNumber', 'customerId', 'customerName', 'customerPhone', 'phoneBrand', 'phoneModel', 'imei', 'complaint', 'phoneCondition', 'repairDescription', 'assignedTechnician', 'expectedDeliveryDate', 'estimatedCost', 'status', 'branchId', 'branchName', 'createdBy', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.jobCardNumber is string && data.jobCardNumber.size() >= 3 && data.jobCardNumber.size() <= 40
+        && isValidId(data.customerId)
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 100
+        && data.customerPhone is string && data.customerPhone.size() >= 7 && data.customerPhone.size() <= 20
+        && data.phoneBrand is string && data.phoneBrand.size() >= 1 && data.phoneBrand.size() <= 60
+        && data.phoneModel is string && data.phoneModel.size() >= 1 && data.phoneModel.size() <= 80
+        && data.imei is string && data.imei.size() <= 30
+        && data.complaint is string && data.complaint.size() >= 1 && data.complaint.size() <= 400
+        && data.phoneCondition is string && data.phoneCondition.size() >= 1 && data.phoneCondition.size() <= 240
+        && data.repairDescription is string && data.repairDescription.size() <= 400
+        && data.assignedTechnician is string && data.assignedTechnician.size() >= 1 && data.assignedTechnician.size() <= 100
+        && data.expectedDeliveryDate is string && data.expectedDeliveryDate.size() <= 20
+        && data.estimatedCost is number && data.estimatedCost >= 0
+        && data.status in ['Received', 'Checking', 'Waiting for Parts', 'Repairing', 'Completed', 'Delivered']
+        && hasOptionalBranchFields(data)
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProduct(data) {
+      return data.keys().hasAll(['id', 'name', 'category', 'brand', 'model', 'compatibleModels', 'compatibleModelsSearch', 'imageData', 'imageUrl', 'quantity', 'minStockAlert', 'sellingPrice', 'latestPurchaseRate', 'latestSupplierId', 'latestSupplierName', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'category', 'brand', 'model', 'compatibleModels', 'compatibleModelsSearch', 'imageData', 'imageUrl', 'quantity', 'minStockAlert', 'sellingPrice', 'latestPurchaseRate', 'latestSupplierId', 'latestSupplierName', 'branchId', 'branchName', 'createdBy', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.category in ['Mobile Displays', 'Batteries', 'Charging Ports', 'Speakers', 'Microphones', 'Motherboards', 'Charging Flex', 'Cameras', 'Back Panels', 'Chargers', 'Cables', 'Earbuds', 'Other Accessories']
+        && data.brand is string && data.brand.size() >= 1 && data.brand.size() <= 60
+        && data.model is string && data.model.size() >= 1 && data.model.size() <= 80
+        && data.compatibleModels is list && data.compatibleModels.size() <= 30 && (data.compatibleModels.size() == 0 || data.compatibleModels[0] is string)
+        && data.compatibleModelsSearch is string && data.compatibleModelsSearch.size() >= 1 && data.compatibleModelsSearch.size() <= 800
+        && data.imageData is string && data.imageData.size() <= 55000
+        && data.imageUrl is string && data.imageUrl.size() <= 500
+        && data.quantity is int
+        && data.minStockAlert is int && data.minStockAlert >= 0
+        && data.sellingPrice is number && data.sellingPrice >= 0
+        && data.latestPurchaseRate is number && data.latestPurchaseRate >= 0
+        && data.latestSupplierId is string && data.latestSupplierId.size() <= 128
+        && data.latestSupplierName is string && data.latestSupplierName.size() <= 120
+        && hasOptionalBranchFields(data)
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidModelGroup(data) {
+      return data.keys().hasAll(['id', 'groupName', 'brand', 'models', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'groupName', 'brand', 'models', 'createdBy', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.groupName is string && data.groupName.size() >= 1 && data.groupName.size() <= 100
+        && data.brand is string && data.brand.size() >= 1 && data.brand.size() <= 60
+        && data.models is list && data.models.size() >= 1 && data.models.size() <= 30 && data.models[0] is string
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSupplier(data) {
+      return data.keys().hasAll(['id', 'name', 'phone', 'whatsappNumber', 'address', 'notes', 'totalPurchases', 'pendingPayment', 'purchaseCount', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'phone', 'whatsappNumber', 'address', 'notes', 'totalPurchases', 'pendingPayment', 'purchaseCount', 'createdBy', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.phone is string && data.phone.size() >= 7 && data.phone.size() <= 20
+        && data.whatsappNumber is string && data.whatsappNumber.size() >= 7 && data.whatsappNumber.size() <= 20
+        && data.address is string && data.address.size() <= 240
+        && data.notes is string && data.notes.size() <= 300
+        && data.totalPurchases is number && data.totalPurchases >= 0
+        && data.pendingPayment is number && data.pendingPayment >= 0
+        && data.purchaseCount is int && data.purchaseCount >= 0
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPurchase(data) {
+      return data.keys().hasAll(['id', 'invoiceNumber', 'supplierId', 'supplierName', 'items', 'productIds', 'purchaseDate', 'totalAmount', 'paidAmount', 'paymentStatus', 'notes', 'createdBy', 'createdAt'])
+        && data.keys().hasOnly(['id', 'invoiceNumber', 'supplierId', 'supplierName', 'items', 'productIds', 'purchaseDate', 'totalAmount', 'paidAmount', 'paymentStatus', 'notes', 'branchId', 'branchName', 'createdBy', 'createdAt'])
+        && isValidId(data.id)
+        && data.invoiceNumber is string && data.invoiceNumber.size() >= 1 && data.invoiceNumber.size() <= 60
+        && isValidId(data.supplierId)
+        && data.supplierName is string && data.supplierName.size() >= 1 && data.supplierName.size() <= 120
+        && data.items is list && data.items.size() >= 1 && data.items.size() <= 30 && data.items[0] is map
+        && data.productIds is list && data.productIds.size() >= 1 && data.productIds.size() <= 30 && data.productIds[0] is string
+        && data.purchaseDate is string && data.purchaseDate.size() >= 8 && data.purchaseDate.size() <= 20
+        && data.totalAmount is number && data.totalAmount >= 0
+        && data.paidAmount is number && data.paidAmount >= 0
+        && data.paymentStatus in ['Paid', 'Pending', 'Partial']
+        && data.notes is string && data.notes.size() <= 300
+        && hasOptionalBranchFields(data)
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidStockMovement(data) {
+      return data.keys().hasAll(['id', 'productId', 'productName', 'type', 'quantityChange', 'previousQty', 'newQty', 'reason', 'referenceId', 'performedByUid', 'performedByName', 'createdAt'])
+        && data.keys().hasOnly(['id', 'productId', 'productName', 'type', 'quantityChange', 'previousQty', 'newQty', 'reason', 'referenceId', 'branchId', 'branchName', 'performedByUid', 'performedByName', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.productId)
+        && data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 120
+        && data.type in ['IN', 'OUT', 'PURCHASE', 'BILL_SALE']
+        && data.quantityChange is int
+        && data.previousQty is int && (data.previousQty >= 0 || hasPerm('manageStock'))
+        && data.newQty is int && (data.newQty >= 0 || hasPerm('manageStock'))
+        && data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 200
+        && data.referenceId is string && data.referenceId.size() <= 128
+        && hasOptionalBranchFields(data)
+        && isValidId(data.performedByUid)
+        && data.performedByName is string && data.performedByName.size() >= 1 && data.performedByName.size() <= 100
+        && data.createdAt is timestamp;
+    }
+
+    function isValidServicePrice(data) {
+      return data.keys().hasAll(['id', 'brand', 'model', 'displayGrade', 'displayPrice', 'batteryPrice', 'chargingPortPrice', 'speakerPrice', 'motherboardPrice', 'warrantyPeriod', 'labourCharge', 'notes', 'updatedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'brand', 'model', 'displayGrade', 'displayPrice', 'batteryPrice', 'chargingPortPrice', 'speakerPrice', 'motherboardPrice', 'warrantyPeriod', 'labourCharge', 'notes', 'updatedBy', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.brand is string && data.brand.size() >= 1 && data.brand.size() <= 60
+        && data.model is string && data.model.size() >= 1 && data.model.size() <= 80
+        && data.displayGrade is string && data.displayGrade.size() >= 1 && data.displayGrade.size() <= 80
+        && data.displayPrice is number && data.displayPrice >= 0
+        && data.batteryPrice is number && data.batteryPrice >= 0
+        && data.chargingPortPrice is number && data.chargingPortPrice >= 0
+        && data.speakerPrice is number && data.speakerPrice >= 0
+        && data.motherboardPrice is number && data.motherboardPrice >= 0
+        && data.warrantyPeriod is string && data.warrantyPeriod.size() >= 1 && data.warrantyPeriod.size() <= 60
+        && data.labourCharge is number && data.labourCharge >= 0
+        && data.notes is string && data.notes.size() <= 240
+        && isValidId(data.updatedBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInvoice(data) {
+      return data.keys().hasAll(['id', 'invoiceNumber', 'customerId', 'customerName', 'customerPhone', 'customerWhatsapp', 'items', 'subtotal', 'discount', 'finalAmount', 'paymentMethod', 'paymentStatus', 'notes', 'createdByUid', 'createdByName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'invoiceNumber', 'customerId', 'customerName', 'customerPhone', 'customerWhatsapp', 'items', 'subtotal', 'discount', 'finalAmount', 'paymentMethod', 'paymentStatus', 'notes', 'branchId', 'branchName', 'createdByUid', 'createdByName', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.invoiceNumber is string && data.invoiceNumber.size() >= 3 && data.invoiceNumber.size() <= 40
+        && isValidId(data.customerId)
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 100
+        && data.customerPhone is string && data.customerPhone.size() >= 7 && data.customerPhone.size() <= 20
+        && data.customerWhatsapp is string && data.customerWhatsapp.size() >= 7 && data.customerWhatsapp.size() <= 20
+        && data.items is list && data.items.size() >= 1 && data.items.size() <= 40 && data.items[0] is map
+        && data.subtotal is number && data.subtotal >= 0
+        && data.discount is number && data.discount >= 0
+        && data.finalAmount is number && data.finalAmount >= 0
+        && data.paymentMethod in ['Cash', 'UPI', 'Card', 'Bank Transfer', 'Credit']
+        && data.paymentStatus in ['Paid', 'Pending']
+        && data.notes is string && data.notes.size() <= 300
+        && hasOptionalBranchFields(data)
+        && isValidId(data.createdByUid)
+        && data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 100
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCounter(data) {
+      return data.keys().hasAll(['seq', 'updatedAt'])
+        && data.keys().hasOnly(['seq', 'updatedAt'])
+        && data.seq is int && data.seq >= 1
+        && data.updatedAt is timestamp;
+    }
+
+    // ---------------------------------------------------------
+    // Phase 3 & Multi-Branch Validation Blueprints
+    // ---------------------------------------------------------
+    function isValidExpense(data) {
+      return data.keys().hasAll(['id', 'title', 'category', 'amount', 'expenseDate', 'notes', 'createdBy', 'createdByName', 'createdAt'])
+        && data.keys().hasOnly(['id', 'title', 'category', 'amount', 'expenseDate', 'notes', 'branchId', 'branchName', 'createdBy', 'createdByName', 'createdAt'])
+        && isValidId(data.id)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.category in ['Rent', 'Electricity', 'Salaries', 'Parts Purchase', 'Tools & Consumables', 'Marketing', 'Other']
+        && data.amount is number && data.amount >= 0
+        && data.expenseDate is string && data.expenseDate.size() >= 8 && data.expenseDate.size() <= 20
+        && data.notes is string && data.notes.size() <= 300
+        && hasOptionalBranchFields(data)
+        && isValidId(data.createdBy)
+        && data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 100
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAdvertisement(data) {
+      return data.keys().hasAll(['id', 'title', 'description', 'placement', 'imageData', 'imageUrl', 'startDate', 'endDate', 'enabled', 'ctaLabel', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'title', 'description', 'placement', 'imageData', 'imageUrl', 'startDate', 'endDate', 'enabled', 'ctaLabel', 'createdBy', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 100
+        && data.description is string && data.description.size() >= 1 && data.description.size() <= 400
+        && data.placement in ['hero_banner', 'repair_promo', 'accessories_promo', 'seasonal_offer', 'warranty_spotlight', 'footer_banner']
+        && data.imageData is string && data.imageData.size() <= 55000
+        && data.imageUrl is string && data.imageUrl.size() <= 500
+        && data.startDate is string && data.startDate.size() <= 20
+        && data.endDate is string && data.endDate.size() <= 20
+        && data.enabled is bool
+        && data.ctaLabel is string && data.ctaLabel.size() <= 60
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRepairEnquiry(data) {
+      return data.keys().hasAll(['id', 'customerName', 'customerPhone', 'phoneModel', 'serviceType', 'problemDescription', 'preferredDate', 'source', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'customerName', 'customerPhone', 'phoneModel', 'serviceType', 'problemDescription', 'preferredDate', 'source', 'status', 'branchId', 'branchName', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 100
+        && data.customerPhone is string && data.customerPhone.size() >= 7 && data.customerPhone.size() <= 20
+        && data.phoneModel is string && data.phoneModel.size() >= 1 && data.phoneModel.size() <= 80
+        && data.serviceType is string && data.serviceType.size() >= 1 && data.serviceType.size() <= 80
+        && data.problemDescription is string && data.problemDescription.size() >= 1 && data.problemDescription.size() <= 500
+        && data.preferredDate is string && data.preferredDate.size() <= 20
+        && data.source in ['website_form', 'whatsapp_booking']
+        && data.status in ['New', 'Contacted', 'Converted', 'Closed']
+        && hasOptionalBranchFields(data)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBackupRecord(data) {
+      return data.keys().hasAll(['id', 'backupType', 'format', 'recordCounts', 'totalRecords', 'notes', 'createdByUid', 'createdByEmail', 'createdAt'])
+        && data.keys().hasOnly(['id', 'backupType', 'format', 'recordCounts', 'totalRecords', 'notes', 'createdByUid', 'createdByEmail', 'createdAt'])
+        && isValidId(data.id)
+        && data.backupType in ['manual_export', 'pre_restore_snapshot']
+        && data.format in ['json']
+        && data.recordCounts is map
+        && data.totalRecords is int && data.totalRecords >= 0
+        && data.notes is string && data.notes.size() <= 240
+        && isValidId(data.createdByUid)
+        && data.createdByEmail is string && data.createdByEmail.size() >= 3 && data.createdByEmail.size() <= 254
+        && data.createdAt is timestamp;
+    }
+
+    function isValidBackupPolicy(data) {
+      return data.keys().hasAll(['scheduleFrequency', 'reminderDay', 'retentionNote', 'lastExportAt', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['scheduleFrequency', 'reminderDay', 'retentionNote', 'lastExportAt', 'updatedBy', 'updatedAt'])
+        && data.scheduleFrequency in ['daily', 'weekly', 'manual_only']
+        && data.reminderDay is string && data.reminderDay.size() <= 30
+        && data.retentionNote is string && data.retentionNote.size() <= 240
+        && data.lastExportAt is string && data.lastExportAt.size() <= 40
+        && isValidId(data.updatedBy)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidShopSettings(data) {
+      return data.keys().hasAll(['id', 'shopName', 'callNumber', 'whatsappNumber', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'shopName', 'callNumber', 'whatsappNumber', 'updatedBy', 'updatedAt'])
+        && isValidId(data.id)
+        && data.shopName is string && data.shopName.size() >= 1 && data.shopName.size() <= 100
+        && data.callNumber is string && data.callNumber.size() >= 7 && data.callNumber.size() <= 20 && data.callNumber.matches('^[0-9+\\-\\s()]+$')
+        && data.whatsappNumber is string && data.whatsappNumber.size() >= 7 && data.whatsappNumber.size() <= 20 && data.whatsappNumber.matches('^[0-9+\\-\\s()]+$')
+        && isValidId(data.updatedBy)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBranch(data) {
+      return data.keys().hasAll(['id', 'code', 'name', 'address', 'googleMapsUrl', 'callNumber', 'whatsappNumber', 'sortOrder', 'isActive', 'updatedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'code', 'name', 'address', 'googleMapsUrl', 'callNumber', 'whatsappNumber', 'sortOrder', 'isActive', 'updatedBy', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.code is string && data.code.size() >= 2 && data.code.size() <= 20
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.address is string && data.address.size() >= 1 && data.address.size() <= 300
+        && data.googleMapsUrl is string && data.googleMapsUrl.size() >= 10 && data.googleMapsUrl.size() <= 500 && data.googleMapsUrl.matches('^https://.*')
+        && data.callNumber is string && data.callNumber.size() >= 7 && data.callNumber.size() <= 20 && data.callNumber.matches('^[0-9+\\-\\s()]+$')
+        && data.whatsappNumber is string && data.whatsappNumber.size() >= 7 && data.whatsappNumber.size() <= 20 && data.whatsappNumber.matches('^[0-9+\\-\\s()]+$')
+        && data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 100
+        && data.isActive is bool
+        && isValidId(data.updatedBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // ---------------------------------------------------------
+    // Phase 1 Collections (Strictly Preserved + Branch Assignment)
+    // ---------------------------------------------------------
+    match /system/{docId} {
+      allow get: if (isEmailVerified() && docId == 'owner')
+        || (isOwner() && docId == 'backupPolicy');
+      allow list: if false;
+      allow create: if isOwner()
+        && (
+          (docId == 'owner'
+            && isValidSystemOwner(incoming())
+            && incoming().ownerUid == request.auth.uid
+            && incoming().initializedAt == request.time
+            && incoming().updatedAt == request.time
+          )
+          ||
+          (docId == 'backupPolicy'
+            && isValidBackupPolicy(incoming())
+            && incoming().updatedBy == request.auth.uid
+            && incoming().updatedAt == request.time
+          )
+        );
+      allow update: if isOwner()
+        && (
+          (docId == 'owner'
+            && isValidSystemOwner(incoming())
+            && incoming().ownerUid == existing().ownerUid
+            && incoming().initializedAt == existing().initializedAt
+            && incoming().updatedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly(['shopName', 'updatedAt'])
+          )
+          ||
+          (docId == 'backupPolicy'
+            && isValidBackupPolicy(incoming())
+            && incoming().updatedBy == request.auth.uid
+            && incoming().updatedAt == request.time
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isEmailVerified() && (isOwner() || isSelf(userId));
+      allow list: if isOwner();
+
+      allow create: if isValidId(userId)
+        && isEmailVerified()
+        && isSelf(userId)
+        && isValidUserAccount(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().email == request.auth.token.email
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (isOwner() && incoming().role == 'owner' && incoming().approvalStatus == 'approved')
+          || (!isOwner() && incoming().role == 'staff' && incoming().approvalStatus == 'pending')
+        );
+
+      allow update: if isValidId(userId)
+        && isEmailVerified()
+        && isValidUserAccount(incoming())
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isOwner()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'approvalStatus', 'displayName', 'photoURL', 'updatedAt'])
+            && (userId != request.auth.uid || (incoming().role == 'owner' && incoming().approvalStatus == 'approved'))
+          )
+          ||
+          (isSelf(userId)
+            && !isOwner()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'updatedAt'])
+          )
+          ||
+          (isSelf(userId)
+            && !isOwner()
+            && existing().approvalStatus == 'rejected'
+            && incoming().approvalStatus == 'pending'
+            && incoming().role == 'staff'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['approvalStatus', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isValidId(userId) && isOwner() && userId != request.auth.uid;
+    }
+
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && isEmailVerified() && (isOwner() || isSelf(adminId));
+      allow list: if isOwner();
+
+      allow create: if isValidId(adminId)
+        && isOwner()
+        && isValidAdminRecord(incoming())
+        && incoming().uid == adminId
+        && incoming().approvedBy == request.auth.uid
+        && incoming().approvedAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/users/$(adminId));
+
+      allow update: if isValidId(adminId)
+        && isOwner()
+        && isValidAdminRecord(incoming())
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().approvedAt == existing().approvedAt
+        && incoming().approvedBy == request.auth.uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'permissions', 'displayName', 'branchId', 'approvedBy', 'updatedAt']);
+
+      allow delete: if isValidId(adminId) && isOwner();
+    }
+
+    match /auditLogs/{logId} {
+      allow get: if isValidId(logId) && isOwner();
+      allow list: if isOwner();
+
+      allow create: if isValidId(logId)
+        && isOwnerOrAdmin()
+        && isValidAuditLog(incoming())
+        && incoming().actorUid == request.auth.uid
+        && incoming().actorEmail == request.auth.token.email
+        && incoming().createdAt == request.time;
+
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Phase 2 & Multi-Branch Collections (Owner & Approved Admins Only)
+    // ---------------------------------------------------------
+    match /counters/{counterId} {
+      allow get: if isValidId(counterId) && counterId in ['repairJobs', 'invoices', 'purchases'] && isOwnerOrAdmin();
+      allow list: if false;
+      allow create: if isValidId(counterId)
+        && counterId in ['repairJobs', 'invoices', 'purchases']
+        && isOwnerOrAdmin()
+        && isValidCounter(incoming())
+        && incoming().seq == 1
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(counterId)
+        && counterId in ['repairJobs', 'invoices', 'purchases']
+        && isOwnerOrAdmin()
+        && isValidCounter(incoming())
+        && incoming().seq == existing().seq + 1
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /customers/{customerId} {
+      allow get: if isValidId(customerId) && isOwnerOrAdmin();
+      allow list: if isOwnerOrAdmin();
+
+      allow create: if isValidId(customerId)
+        && (hasPerm('manageCustomers') || hasPerm('manageJobCards') || hasPerm('manageBilling'))
+        && isValidCustomer(incoming())
+        && incoming().id == customerId
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(customerId)
+        && isValidCustomer(incoming())
+        && incoming().id == existing().id
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (hasPerm('manageCustomers')
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'whatsappNumber', 'address', 'notes', 'pendingBalance', 'updatedAt'])
+          )
+          ||
+          (hasPerm('manageBilling')
+            && incoming().diff(existing()).affectedKeys().hasOnly(['totalSpent', 'pendingBalance', 'billCount', 'updatedAt'])
+          )
+          ||
+          (hasPerm('manageJobCards')
+            && incoming().diff(existing()).affectedKeys().hasOnly(['repairCount', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isValidId(customerId) && isOwner();
+    }
+
+    match /repairJobs/{jobId} {
+      allow get: if isValidId(jobId) && isOwnerOrAdmin();
+      allow list: if isOwnerOrAdmin();
+
+      allow create: if isValidId(jobId)
+        && hasPerm('manageJobCards')
+        && isValidRepairJob(incoming())
+        && incoming().id == jobId
+        && ('branchId' in incoming()) && isValidId(incoming().branchId)
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(jobId)
+        && hasPerm('manageJobCards')
+        && isValidRepairJob(incoming())
+        && incoming().id == existing().id
+        && incoming().jobCardNumber == existing().jobCardNumber
+        && incoming().customerId == existing().customerId
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['customerName', 'customerPhone', 'phoneBrand', 'phoneModel', 'imei', 'complaint', 'phoneCondition', 'repairDescription', 'assignedTechnician', 'expectedDeliveryDate', 'estimatedCost', 'status', 'branchId', 'branchName', 'updatedAt']);
+
+      allow delete: if isValidId(jobId) && isOwner();
+    }
+
+    match /products/{productId} {
+      allow get: if isValidId(productId) && isOwnerOrAdmin();
+      allow list: if isOwnerOrAdmin();
+
+      allow create: if isValidId(productId)
+        && hasPerm('manageStock')
+        && isValidProduct(incoming())
+        && incoming().quantity >= 0
+        && incoming().id == productId
+        && ('branchId' in incoming()) && isValidId(incoming().branchId)
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(productId)
+        && isValidProduct(incoming())
+        && incoming().id == existing().id
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (hasPerm('manageStock')
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'brand', 'model', 'compatibleModels', 'compatibleModelsSearch', 'imageData', 'imageUrl', 'quantity', 'minStockAlert', 'sellingPrice', 'latestPurchaseRate', 'latestSupplierId', 'latestSupplierName', 'branchId', 'branchName', 'updatedAt'])
+          )
+          ||
+          (hasPerm('manageBilling')
+            && incoming().quantity >= 0
+            && incoming().diff(existing()).affectedKeys().hasOnly(['quantity', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isValidId(productId) && isOwner();
+    }
+
+    match /modelGroups/{groupId} {
+      allow get: if isValidId(groupId) && isOwnerOrAdmin();
+      allow list: if isOwnerOrAdmin();
+
+      allow create: if isValidId(groupId)
+        && hasPerm('manageStock')
+        && isValidModelGroup(incoming())
+        && incoming().id == groupId
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(groupId)
+        && hasPerm('manageStock')
+        && isValidModelGroup(incoming())
+        && incoming().id == existing().id
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['groupName', 'brand', 'models', 'updatedAt']);
+
+      allow delete: if isValidId(groupId) && hasPerm('manageStock');
+    }
+
+    match /suppliers/{supplierId} {
+      allow get: if isValidId(supplierId) && isOwnerOrAdmin();
+      allow list: if isOwnerOrAdmin();
+
+      allow create: if isValidId(supplierId)
+        && hasPerm('manageStock')
+        && isValidSupplier(incoming())
+        && incoming().id == supplierId
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(supplierId)
+        && hasPerm('manageStock')
+        && isValidSupplier(incoming())
+        && incoming().id == existing().id
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'whatsappNumber', 'address', 'notes', 'totalPurchases', 'pendingPayment', 'purchaseCount', 'updatedAt']);
+
+      allow delete: if isValidId(supplierId) && isOwner();
+    }
+
+    match /purchases/{purchaseId} {
+      allow get: if isValidId(purchaseId) && isOwnerOrAdmin();
+      allow list: if isOwnerOrAdmin();
+
+      allow create: if isValidId(purchaseId)
+        && hasPerm('manageStock')
+        && isValidPurchase(incoming())
+        && incoming().id == purchaseId
+        && ('branchId' in incoming()) && isValidId(incoming().branchId)
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/suppliers/$(incoming().supplierId));
+
+      // Purchase history is strictly immutable (never overwrite old purchase rates)
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    match /stockMovements/{movementId} {
+      allow get: if isValidId(movementId) && isOwnerOrAdmin();
+      allow list: if isOwnerOrAdmin();
+
+      allow create: if isValidId(movementId)
+        && (hasPerm('manageStock') || hasPerm('manageBilling'))
+        && isValidStockMovement(incoming())
+        && incoming().id == movementId
+        && ('branchId' in incoming()) && isValidId(incoming().branchId)
+        && incoming().performedByUid == request.auth.uid
+        && incoming().createdAt == request.time;
+
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    match /servicePrices/{serviceId} {
+      // Strictly restricted to verified Owner or Approved Admins (never public)
+      allow get: if isValidId(serviceId) && isOwnerOrAdmin();
+      allow list: if isOwnerOrAdmin();
+
+      allow create: if isValidId(serviceId)
+        && (hasPerm('manageJobCards') || hasPerm('manageBilling'))
+        && isValidServicePrice(incoming())
+        && incoming().id == serviceId
+        && incoming().updatedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(serviceId)
+        && (hasPerm('manageJobCards') || hasPerm('manageBilling'))
+        && isValidServicePrice(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['brand', 'model', 'displayGrade', 'displayPrice', 'batteryPrice', 'chargingPortPrice', 'speakerPrice', 'motherboardPrice', 'warrantyPeriod', 'labourCharge', 'notes', 'updatedBy', 'updatedAt']);
+
+      allow delete: if isValidId(serviceId) && isOwner();
+    }
+
+    match /invoices/{invoiceId} {
+      allow get: if isValidId(invoiceId) && isOwnerOrAdmin();
+      allow list: if isOwnerOrAdmin();
+
+      allow create: if isValidId(invoiceId)
+        && hasPerm('manageBilling')
+        && isValidInvoice(incoming())
+        && incoming().id == invoiceId
+        && ('branchId' in incoming()) && isValidId(incoming().branchId)
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/customers/$(incoming().customerId));
+
+      allow update: if isValidId(invoiceId)
+        && hasPerm('manageBilling')
+        && isValidInvoice(incoming())
+        && incoming().id == existing().id
+        && incoming().invoiceNumber == existing().invoiceNumber
+        && incoming().customerId == existing().customerId
+        && incoming().items == existing().items
+        && incoming().subtotal == existing().subtotal
+        && incoming().discount == existing().discount
+        && incoming().finalAmount == existing().finalAmount
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['paymentStatus', 'paymentMethod', 'notes', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Phase 3 & Multi-Branch Collections
+    // ---------------------------------------------------------
+    match /expenses/{expenseId} {
+      allow get: if isValidId(expenseId) && isOwnerOrAdmin();
+      allow list: if isOwnerOrAdmin();
+
+      allow create: if isValidId(expenseId)
+        && (hasPerm('viewReports') || hasPerm('manageBilling'))
+        && isValidExpense(incoming())
+        && incoming().id == expenseId
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time;
+
+      allow update: if false;
+      allow delete: if isValidId(expenseId) && isOwner();
+    }
+
+    match /advertisements/{adId} {
+      // Public website visitors can ONLY read enabled promotions; disabled drafts are Owner/Admin only
+      allow get: if isValidId(adId) && (existing().enabled == true || isOwnerOrAdmin());
+      allow list: if existing().enabled == true || isOwnerOrAdmin();
+
+      allow create: if isValidId(adId)
+        && isOwnerOrAdmin()
+        && isValidAdvertisement(incoming())
+        && incoming().id == adId
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(adId)
+        && isOwnerOrAdmin()
+        && isValidAdvertisement(incoming())
+        && incoming().id == existing().id
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'placement', 'imageData', 'imageUrl', 'startDate', 'endDate', 'enabled', 'ctaLabel', 'updatedAt']);
+
+      allow delete: if isValidId(adId) && isOwner();
+    }
+
+    match /repairEnquiries/{enquiryId} {
+      // Enquiries contain customer contact details; reads & updates are Owner/Admin only
+      allow get: if isValidId(enquiryId) && isOwnerOrAdmin();
+      allow list: if isOwnerOrAdmin();
+
+      // Public website visitors can submit repair enquiries with strictly validated fields & New status
+      allow create: if isValidId(enquiryId)
+        && isValidRepairEnquiry(incoming())
+        && incoming().id == enquiryId
+        && incoming().status == 'New'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(enquiryId)
+        && isOwnerOrAdmin()
+        && isValidRepairEnquiry(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+
+      allow delete: if isValidId(enquiryId) && isOwner();
+    }
+
+    match /backups/{backupId} {
+      allow get: if isValidId(backupId) && isOwner();
+      allow list: if isOwner();
+
+      allow create: if isValidId(backupId)
+        && isOwner()
+        && isValidBackupRecord(incoming())
+        && incoming().id == backupId
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdByEmail == request.auth.token.email
+        && incoming().createdAt == request.time;
+
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    match /shopSettings/{settingId} {
+      // Single public business contact settings record (shopSettings/default); editable solely by Owner
+      allow get: if isValidId(settingId) && settingId == 'default';
+      allow list: if false;
+
+      allow create: if isValidId(settingId)
+        && settingId == 'default'
+        && isOwner()
+        && isValidShopSettings(incoming())
+        && incoming().id == 'default'
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(settingId)
+        && settingId == 'default'
+        && isOwner()
+        && isValidShopSettings(incoming())
+        && incoming().id == existing().id
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['shopName', 'callNumber', 'whatsappNumber', 'updatedBy', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    match /branches/{branchId} {
+      // Public visitors can read active branch addresses, Google Maps links, and contact details;
+      // Only verified Owner/Approved Admins can create or edit branch records.
+      allow get: if isValidId(branchId) && (existing().isActive == true || isOwnerOrAdmin());
+      allow list: if existing().isActive == true || isOwnerOrAdmin();
+
+      allow create: if isValidId(branchId)
+        && isOwnerOrAdmin()
+        && isValidBranch(incoming())
+        && incoming().id == branchId
+        && incoming().updatedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(branchId)
+        && isOwnerOrAdmin()
+        && isValidBranch(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['code', 'name', 'address', 'googleMapsUrl', 'callNumber', 'whatsappNumber', 'sortOrder', 'isActive', 'updatedBy', 'updatedAt']);
+
+      allow delete: if false;
+    }
+  }
+}

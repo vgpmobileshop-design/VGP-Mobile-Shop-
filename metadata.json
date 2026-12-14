@@ -1,0 +1,6 @@
+{
+  "name": "VGP MOBILE SHOP POS",
+  "description": "Mobile-first Point of Sale foundation with Firebase Google Authentication, Owner initialization, role-based access control, and Admin approval management.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
